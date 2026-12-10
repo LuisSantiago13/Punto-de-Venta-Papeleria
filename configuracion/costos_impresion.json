@@ -1,0 +1,36 @@
+{
+    "moneda": "MXN",
+    "impresora": "Brother",
+    "tintas": {
+        "cian": {
+            "precio": 200,
+            "rendimiento_referencia": 5000
+        },
+        "magenta": {
+            "precio": 200,
+            "rendimiento_referencia": 5000
+        },
+        "amarillo": {
+            "precio": 200,
+            "rendimiento_referencia": 5000
+        },
+        "negro": {
+            "precio": 200,
+            "rendimiento_referencia": 6000
+        }
+    },
+    "cobertura_referencia": 5,
+    "factor_consumo": 1.0,
+    "papel": {
+        "precio_paquete": 120,
+        "hojas_paquete": 500
+    },
+    "costo_operativo": 0.15,
+    "margen_ganancia": 60,
+    "precio_minimo_bn": 1.0,
+    "precio_minimo_color": 2.0,
+    "precio_referencia_color": 25.0,
+    "cobertura_color_referencia": 100,
+    "redondeo": 0.50,
+    "dpi_analisis": 100
+}
