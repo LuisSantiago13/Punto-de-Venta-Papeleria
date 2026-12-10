@@ -186,7 +186,8 @@ class AnalizadorPDF:
         self,
         ruta_pdf,
         modo="Automatico",
-        callback=None
+        callback=None,
+        indices_paginas=None
     ):
 
         resultados = []
@@ -201,9 +202,15 @@ class AnalizadorPDF:
 
             total = documento.page_count
 
-            for indice, pagina in enumerate(
-                documento
-            ):
+            indices = (
+                indices_paginas
+                if indices_paginas is not None
+                else range(documento.page_count)
+            )
+
+            for indice in indices:
+
+                pagina = documento[indice]
 
                 resultado = self.analizar_pagina(
                     pagina,

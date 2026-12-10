@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QGraphicsView,
     QGraphicsScene,
-    QGraphicsPixmapItem
+    QGraphicsPixmapItem,
+    QCheckBox
 )
 
 from PySide6.QtCore import Qt, QSize, QRectF
@@ -182,6 +183,26 @@ class VentanaDistribucion(QDialog):
         self.spin_separacion.setValue(3)
         self.spin_separacion.setSuffix(" mm")
 
+        self.combo_distribucion = QComboBox()
+
+        self.combo_distribucion.addItems([
+            "Aprovechar huecos",
+            "Cuadrícula uniforme",
+            "Medida exacta"
+        ])
+
+        self.spin_medida_ancho = QDoubleSpinBox()
+        self.spin_medida_ancho.setRange(1, 100)
+        self.spin_medida_ancho.setDecimals(1)
+        self.spin_medida_ancho.setValue(10)
+        self.spin_medida_ancho.setSuffix(" cm")
+
+        self.spin_medida_alto = QDoubleSpinBox()
+        self.spin_medida_alto.setRange(1, 100)
+        self.spin_medida_alto.setDecimals(1)
+        self.spin_medida_alto.setValue(15)
+        self.spin_medida_alto.setSuffix(" cm")
+
         configuracion.addWidget(
             QLabel("Papel:")
         )
@@ -212,6 +233,30 @@ class VentanaDistribucion(QDialog):
 
         configuracion.addWidget(
             self.spin_separacion
+        )
+
+        configuracion.addWidget(
+            QLabel("Acomodo:")
+        )
+
+        configuracion.addWidget(
+            self.combo_distribucion
+        )
+
+        configuracion.addWidget(
+            QLabel("Medida máxima:")
+        )
+
+        configuracion.addWidget(
+            self.spin_medida_ancho
+        )
+
+        configuracion.addWidget(
+            QLabel("×")
+        )
+
+        configuracion.addWidget(
+            self.spin_medida_alto
         )
 
         configuracion.addStretch()
@@ -432,6 +477,10 @@ class VentanaDistribucion(QDialog):
             "Medidas"
         )
 
+        self.btn_medida_todas = QPushButton(
+            "Medida común"
+        )
+
         self.btn_automatico.clicked.connect(
             self.restaurar_automatico
         )
@@ -452,6 +501,10 @@ class VentanaDistribucion(QDialog):
             self.modificar_medidas
         )
 
+        self.btn_medida_todas.clicked.connect(
+            self.modificar_medidas_todas
+        )
+
         herramientas.addWidget(
             self.btn_automatico
         )
@@ -470,6 +523,10 @@ class VentanaDistribucion(QDialog):
 
         herramientas.addWidget(
             self.btn_medidas
+        )
+
+        herramientas.addWidget(
+            self.btn_medida_todas
         )
 
         layout_vista.addLayout(herramientas)
@@ -664,6 +721,18 @@ class VentanaDistribucion(QDialog):
         )
 
         self.spin_separacion.valueChanged.connect(
+            self.actualizar_configuracion
+        )
+
+        self.combo_distribucion.currentTextChanged.connect(
+            self.actualizar_configuracion
+        )
+
+        self.spin_medida_ancho.valueChanged.connect(
+            self.actualizar_configuracion
+        )
+
+        self.spin_medida_alto.valueChanged.connect(
             self.actualizar_configuracion
         )
 
@@ -932,6 +1001,18 @@ class VentanaDistribucion(QDialog):
 
         configuracion.separacion = (
             self.spin_separacion.value()
+        )
+
+        configuracion.modo_distribucion = (
+            self.combo_distribucion.currentText()
+        )
+
+        configuracion.medida_ancho = (
+            self.spin_medida_ancho.value() * 10
+        )
+
+        configuracion.medida_alto = (
+            self.spin_medida_alto.value() * 10
         )
 
         # Recalcular todas las hojas cuando
@@ -1388,11 +1469,15 @@ class VentanaDistribucion(QDialog):
         )
 
         disponible = elemento is not None
+        hay_imagenes = (
+            self.distribucion.total_imagenes() > 0
+        )
 
         self.btn_rotar.setEnabled(disponible)
         self.btn_centrar.setEnabled(disponible)
         self.btn_duplicar.setEnabled(disponible)
         self.btn_medidas.setEnabled(disponible)
+        self.btn_medida_todas.setEnabled(hay_imagenes)
 
         if elemento is None:
 
@@ -1624,7 +1709,14 @@ class VentanaDistribucion(QDialog):
             posicion.alto / 10
         )
 
+        mantener_check = QCheckBox(
+            "Mantener proporción original"
+        )
+        mantener_check.setChecked(False)
+
         def actualizar_alto(valor):
+            if not mantener_check.isChecked():
+                return
 
             alto_spin.blockSignals(True)
 
@@ -1635,6 +1727,8 @@ class VentanaDistribucion(QDialog):
             alto_spin.blockSignals(False)
 
         def actualizar_ancho(valor):
+            if not mantener_check.isChecked():
+                return
 
             ancho_spin.blockSignals(True)
 
@@ -1663,13 +1757,7 @@ class VentanaDistribucion(QDialog):
         )
 
         layout.addWidget(alto_spin)
-
-        layout.addWidget(
-            QLabel(
-                "Las proporciones se mantienen "
-                "automáticamente."
-            )
-        )
+        layout.addWidget(mantener_check)
 
         boton = QPushButton(
             "Aplicar medidas"
@@ -1694,9 +1782,10 @@ class VentanaDistribucion(QDialog):
             ancho_spin.value() * 10
         )
 
-        nuevo_alto = (
-            nuevo_ancho / proporcion
-        )
+        nuevo_alto = alto_spin.value() * 10
+
+        if mantener_check.isChecked():
+            nuevo_alto = nuevo_ancho / proporcion
 
         ancho_papel, alto_papel = (
             self.distribucion
@@ -1735,6 +1824,98 @@ class VentanaDistribucion(QDialog):
         self.seleccionar_posicion(
             posicion
         )
+
+    # ==========================================
+    # MEDIDA COMÚN PARA TODAS LAS IMÁGENES
+    # ==========================================
+
+    def modificar_medidas_todas(self):
+
+        if self.distribucion.total_imagenes() == 0:
+            return
+
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle(
+            "Medida común"
+        )
+        dialogo.resize(350, 180)
+
+        layout = QVBoxLayout(dialogo)
+
+        layout.addWidget(
+            QLabel(
+                "Medida exacta para todas las "
+                "imágenes de todas las hojas:"
+            )
+        )
+
+        ancho_spin = QDoubleSpinBox()
+        ancho_spin.setRange(0.1, 100)
+        ancho_spin.setDecimals(1)
+        ancho_spin.setSuffix(" cm")
+        ancho_spin.setValue(
+            self.spin_medida_ancho.value()
+        )
+
+        alto_spin = QDoubleSpinBox()
+        alto_spin.setRange(0.1, 100)
+        alto_spin.setDecimals(1)
+        alto_spin.setSuffix(" cm")
+        alto_spin.setValue(
+            self.spin_medida_alto.value()
+        )
+
+        layout.addWidget(QLabel("Ancho exacto:"))
+        layout.addWidget(ancho_spin)
+        layout.addWidget(QLabel("Alto exacto:"))
+        layout.addWidget(alto_spin)
+
+        mantener_check = QCheckBox(
+            "Mantener proporción original"
+        )
+        mantener_check.setChecked(False)
+        layout.addWidget(mantener_check)
+
+        boton = QPushButton("Aplicar a todas")
+        boton.setObjectName("principal")
+        boton.clicked.connect(dialogo.accept)
+        layout.addWidget(boton)
+
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        ancho = ancho_spin.value() * 10
+        alto = alto_spin.value() * 10
+
+        try:
+            self.distribucion.aplicar_medida_a_todas(
+                self.gestor_imagenes,
+                ancho,
+                alto,
+                incluir_todas_las_hojas=True,
+                mantener_proporcion=(
+                    mantener_check.isChecked()
+                )
+            )
+        except ValueError as error:
+            QMessageBox.warning(
+                self,
+                "Medida incorrecta",
+                str(error)
+            )
+            return
+
+        self.combo_distribucion.setCurrentText(
+            "Medida exacta"
+        )
+        self.spin_medida_ancho.setValue(
+            ancho_spin.value()
+        )
+        self.spin_medida_alto.setValue(
+            alto_spin.value()
+        )
+        self.actualizar_hojas()
+        self.actualizar_vista()
 
     # ==========================================
     # RESTAURAR ACOMODO AUTOMÁTICO

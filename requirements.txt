@@ -1,0 +1,6 @@
+PySide6
+Pillow
+PyMuPDF
+numpy
+reportlab
+pywin32; platform_system == "Windows"

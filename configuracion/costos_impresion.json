@@ -30,6 +30,7 @@
     "precio_minimo_bn": 1.0,
     "precio_minimo_color": 2.0,
     "precio_referencia_color": 25.0,
+    "precio_hoja_completa_color": 10.0,
     "cobertura_color_referencia": 100,
     "redondeo": 0.50,
     "dpi_analisis": 100

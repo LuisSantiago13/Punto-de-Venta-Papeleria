@@ -19,11 +19,19 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QAbstractItemView,
     QApplication
+    ,QLineEdit
 )
 
 from PySide6.QtCore import Qt
+from PySide6.QtCore import QSizeF, QRectF
 
 from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QPainter
+
+from PySide6.QtPrintSupport import (
+    QPrinter,
+    QPrintDialog
+)
 
 from Procesamiento.gestor_documentos import (
     GestorDocumentos
@@ -46,6 +54,7 @@ class VentanaDocumentos(QDialog):
         self.pagina_actual = 0
         self.resultado = None
         self.pixmap_original = None
+        self.rangos_por_documento = {}
 
         self.setWindowTitle(
             "TIGRE PRINT - Documentos"
@@ -307,6 +316,54 @@ class VentanaDocumentos(QDialog):
             self.spin_copias
         )
 
+        derecha.addWidget(
+            QLabel("Hojas a imprimir:")
+        )
+
+        self.combo_paginas_impresion = QComboBox()
+        self.combo_paginas_impresion.addItems([
+            "Todas las hojas",
+            "Todas las hojas del documento actual",
+            "Hoja actual",
+            "Rangos por documento",
+            "Rango de páginas"
+        ])
+
+        derecha.addWidget(
+            self.combo_paginas_impresion
+        )
+
+        self.txt_rango_paginas = QLineEdit()
+        self.txt_rango_paginas.setPlaceholderText(
+            "Ejemplo: 1-3,5"
+        )
+        self.txt_rango_paginas.setVisible(False)
+
+        derecha.addWidget(
+            self.txt_rango_paginas
+        )
+
+        self.combo_paginas_impresion.currentTextChanged.connect(
+            self.cambiar_rango_impresion
+        )
+        self.txt_rango_paginas.textChanged.connect(
+            self.guardar_rango_documento_actual
+        )
+
+        self.btn_imprimir_documentos = QPushButton(
+            "Imprimir documentos"
+        )
+        self.btn_imprimir_documentos.setObjectName(
+            "principal"
+        )
+        self.btn_imprimir_documentos.clicked.connect(
+            self.imprimir_documentos
+        )
+
+        derecha.addWidget(
+            self.btn_imprimir_documentos
+        )
+
         self.btn_cotizar = QPushButton(
             "Analizar y calcular precio"
         )
@@ -564,6 +621,8 @@ class VentanaDocumentos(QDialog):
         anterior=None
     ):
 
+        self.invalidar_cotizacion()
+
         if actual is None:
 
             self.limpiar_vista()
@@ -578,6 +637,12 @@ class VentanaDocumentos(QDialog):
                 identificador
             )
         )
+
+        if (
+            self.combo_paginas_impresion.currentText()
+            == "Rangos por documento"
+        ):
+            self.mostrar_rango_documento_actual()
 
         self.pagina_actual = 0
 
@@ -743,6 +808,19 @@ class VentanaDocumentos(QDialog):
 
     def calcular_cotizacion(self):
 
+        try:
+            paginas_seleccionadas = (
+                self.obtener_paginas_impresion()
+            )
+
+        except ValueError as error:
+            QMessageBox.warning(
+                self,
+                "Rango incorrecto",
+                str(error)
+            )
+            return
+
         documentos = (
             self.gestor.obtener_documentos()
         )
@@ -753,6 +831,16 @@ class VentanaDocumentos(QDialog):
                 self,
                 "Sin documentos",
                 "Primero carga un documento."
+            )
+
+            return
+
+        if not paginas_seleccionadas:
+
+            QMessageBox.warning(
+                self,
+                "Sin hojas seleccionadas",
+                "Selecciona las hojas que deseas cotizar."
             )
 
             return
@@ -776,7 +864,12 @@ class VentanaDocumentos(QDialog):
             self.resultado = cotizador.cotizar(
                 documentos=documentos,
                 modo=self.combo_modo.currentText(),
-                copias=self.spin_copias.value()
+                copias=self.spin_copias.value(),
+                paginas_seleccionadas=[
+                    (documento["id"], indice)
+                    for documento, indice
+                    in paginas_seleccionadas
+                ]
             )
 
             self.mostrar_resultado()
@@ -853,6 +946,390 @@ class VentanaDocumentos(QDialog):
             self.lbl_advertencia.clear()
 
         self.btn_detalle.setEnabled(True)
+
+    def cambiar_rango_impresion(self, texto):
+
+        self.txt_rango_paginas.setVisible(
+            texto in (
+                "Rango de páginas",
+                "Rangos por documento"
+            )
+        )
+
+        if texto == "Rangos por documento":
+            self.mostrar_rango_documento_actual()
+
+        self.invalidar_cotizacion()
+
+    def mostrar_rango_documento_actual(self):
+
+        if self.documento_actual is None:
+            self.txt_rango_paginas.clear()
+            return
+
+        identificador = self.documento_actual["id"]
+
+        rango = self.rangos_por_documento.get(
+            identificador,
+            f"1-{self.documento_actual['cantidad_paginas']}"
+        )
+
+        self.txt_rango_paginas.blockSignals(True)
+        self.txt_rango_paginas.setText(rango)
+        self.txt_rango_paginas.blockSignals(False)
+
+    def guardar_rango_documento_actual(self, texto):
+
+        self.invalidar_cotizacion()
+
+        if (
+            self.documento_actual is not None
+            and
+            self.combo_paginas_impresion.currentText()
+            == "Rangos por documento"
+        ):
+            self.rangos_por_documento[
+                self.documento_actual["id"]
+            ] = texto
+
+    def obtener_paginas_impresion(self):
+
+        documentos = self.gestor.documentos
+
+        if not documentos:
+            return []
+
+        modo = (
+            self.combo_paginas_impresion.currentText()
+        )
+
+        seleccion = []
+
+        if modo == "Hoja actual":
+
+            if self.documento_actual is None:
+                return []
+
+            seleccion.append(
+                (
+                    self.documento_actual,
+                    self.pagina_actual
+                )
+            )
+
+        elif modo == (
+            "Todas las hojas del documento actual"
+        ):
+
+            if self.documento_actual is None:
+                return []
+
+            for indice in range(
+                self.documento_actual["cantidad_paginas"]
+            ):
+                seleccion.append(
+                    (
+                        self.documento_actual,
+                        indice
+                    )
+                )
+
+        elif modo == "Rango de páginas":
+
+            if self.documento_actual is None:
+                return []
+
+            texto = (
+                self.txt_rango_paginas.text().strip()
+            )
+
+            if not texto:
+                raise ValueError(
+                    "Indica el rango de páginas "
+                    "a imprimir."
+                )
+
+            indices = set()
+
+            for parte in texto.split(","):
+
+                parte = parte.strip()
+
+                if "-" in parte:
+
+                    inicio, fin = (
+                        valor.strip()
+                        for valor in parte.split("-", 1)
+                    )
+
+                    if not inicio.isdigit() or not fin.isdigit():
+                        raise ValueError(
+                            "El rango no es válido."
+                        )
+
+                    for numero in range(
+                        int(inicio),
+                        int(fin) + 1
+                    ):
+                        indices.add(numero)
+
+                elif parte.isdigit():
+                    indices.add(int(parte))
+
+                else:
+                    raise ValueError(
+                        "El rango no es válido."
+                    )
+
+            total = (
+                self.documento_actual["cantidad_paginas"]
+            )
+
+            for numero in sorted(indices):
+
+                if 1 <= numero <= total:
+                    seleccion.append(
+                        (
+                            self.documento_actual,
+                            numero - 1
+                        )
+                    )
+
+            if not seleccion:
+                raise ValueError(
+                    "El rango no contiene páginas válidas."
+                )
+
+        elif modo == "Rangos por documento":
+
+            for documento in documentos:
+
+                total = documento["cantidad_paginas"]
+                texto = self.rangos_por_documento.get(
+                    documento["id"],
+                    f"1-{total}"
+                ).strip()
+
+                if not texto:
+                    raise ValueError(
+                        f"Indica el rango de "
+                        f"{documento['nombre']}."
+                    )
+
+                indices = set()
+
+                for parte in texto.split(","):
+
+                    parte = parte.strip()
+
+                    if "-" in parte:
+
+                        inicio, fin = (
+                            valor.strip()
+                            for valor in parte.split("-", 1)
+                        )
+
+                        if (
+                            not inicio.isdigit()
+                            or not fin.isdigit()
+                        ):
+                            raise ValueError(
+                                f"Rango inválido en "
+                                f"{documento['nombre']}."
+                            )
+
+                        for numero in range(
+                            int(inicio),
+                            int(fin) + 1
+                        ):
+                            indices.add(numero)
+
+                    elif parte.isdigit():
+                        indices.add(int(parte))
+
+                    else:
+                        raise ValueError(
+                            f"Rango inválido en "
+                            f"{documento['nombre']}."
+                        )
+
+                agregadas = 0
+
+                for numero in sorted(indices):
+
+                    if 1 <= numero <= total:
+                        seleccion.append(
+                            (
+                                documento,
+                                numero - 1
+                            )
+                        )
+                        agregadas += 1
+
+                if agregadas == 0:
+                    raise ValueError(
+                        f"El rango de "
+                        f"{documento['nombre']} "
+                        "no contiene páginas válidas."
+                    )
+
+        else:
+
+            for documento in documentos:
+
+                for indice in range(
+                    documento["cantidad_paginas"]
+                ):
+                    seleccion.append(
+                        (
+                            documento,
+                            indice
+                        )
+                    )
+
+        return seleccion
+
+    def imprimir_documentos(self):
+
+        try:
+            paginas = (
+                self.obtener_paginas_impresion()
+            )
+
+        except ValueError as error:
+            QMessageBox.warning(
+                self,
+                "Rango incorrecto",
+                str(error)
+            )
+            return
+
+        if not paginas:
+            QMessageBox.warning(
+                self,
+                "Nada que imprimir",
+                "Carga al menos un documento "
+                "y selecciona las hojas."
+            )
+            return
+
+        copias = self.spin_copias.value()
+
+        respuesta = QMessageBox.question(
+            self,
+            "Confirmar impresión",
+            f"Se imprimirán {len(paginas) * copias} "
+            "hojas.\n\n¿Deseas continuar?"
+        )
+
+        if (
+            respuesta
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+
+        impresora = QPrinter(
+            QPrinter.PrinterMode.HighResolution
+        )
+
+        dialogo = QPrintDialog(
+            impresora,
+            self
+        )
+
+        if dialogo.exec() != (
+            QPrintDialog.DialogCode.Accepted
+        ):
+            return
+
+        modo_bn = (
+            self.combo_modo.currentText()
+            == "Blanco y negro"
+        )
+
+        impresora.setCopyCount(copias)
+
+        if modo_bn:
+            impresora.setColorMode(
+                QPrinter.ColorMode.GrayScale
+            )
+        else:
+            impresora.setColorMode(
+                QPrinter.ColorMode.Color
+            )
+
+        painter = QPainter()
+
+        if not painter.begin(impresora):
+            QMessageBox.critical(
+                self,
+                "Error de impresión",
+                "No fue posible iniciar la impresora."
+            )
+            return
+
+        try:
+            primera_pagina = True
+
+            for documento, indice in paginas:
+
+                if not primera_pagina:
+                    impresora.newPage()
+
+                primera_pagina = False
+
+                with fitz.open(
+                    documento["ruta_pdf"]
+                ) as pdf:
+
+                    pagina = pdf[indice]
+
+                    espacio = (
+                        fitz.csGRAY
+                        if modo_bn
+                        else fitz.csRGB
+                    )
+
+                    pixmap = pagina.get_pixmap(
+                        dpi=300,
+                        colorspace=espacio,
+                        alpha=False
+                    )
+
+                    formato = (
+                        QImage.Format.Format_Grayscale8
+                        if modo_bn
+                        else QImage.Format.Format_RGB888
+                    )
+
+                    imagen = QImage(
+                        pixmap.samples,
+                        pixmap.width,
+                        pixmap.height,
+                        pixmap.stride,
+                        formato
+                    ).copy()
+
+                    rectangulo = (
+                        impresora.pageRect(
+                            QPrinter.Unit.DevicePixel
+                        )
+                    )
+
+                    painter.drawImage(
+                        rectangulo,
+                        imagen
+                    )
+
+        finally:
+            painter.end()
+
+        QMessageBox.information(
+            self,
+            "Impresión enviada",
+            f"Se enviaron "
+            f"{len(paginas) * copias} hojas."
+        )
 
     # ==========================================
     # INVALIDAR COTIZACION

@@ -135,7 +135,8 @@ class CotizadorDocumentos:
         self,
         documentos,
         modo="Automatico",
-        copias=1
+        copias=1,
+        paginas_seleccionadas=None
     ):
 
         if copias < 1:
@@ -144,13 +145,32 @@ class CotizadorDocumentos:
             )
 
         paginas = []
+        documentos_cotizados = set()
 
         for documento in documentos:
+
+            indices_documento = None
+
+            if paginas_seleccionadas is not None:
+
+                indices_documento = sorted({
+                    indice
+                    for identificador, indice in (
+                        paginas_seleccionadas
+                    )
+                    if identificador == documento["id"]
+                })
+
+                if not indices_documento:
+                    continue
+
+                documentos_cotizados.add(documento["id"])
 
             analisis = (
                 self.analizador.analizar_documento(
                     documento["ruta_pdf"],
-                    modo=modo
+                    modo=modo,
+                    indices_paginas=indices_documento
                 )
             )
 
@@ -226,7 +246,11 @@ class CotizadorDocumentos:
 
         return {
             "paginas": paginas,
-            "documentos": len(documentos),
+            "documentos": (
+                len(documentos_cotizados)
+                if paginas_seleccionadas is not None
+                else len(documentos)
+            ),
             "copias": copias,
             "cantidad_bn": cantidad_bn,
             "cantidad_color": cantidad_color,

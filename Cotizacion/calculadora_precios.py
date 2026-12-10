@@ -153,29 +153,32 @@ class CalculadoraPrecios:
                 datos["precio_minimo_color"]
             )
 
-            precio_referencia = (
-                datos["precio_referencia_color"]
-            )
-
-            cobertura_referencia = (
-                datos["cobertura_color_referencia"]
-            )
-
-            if cobertura_referencia <= 0:
-
-                raise ValueError(
-                    "Cobertura comercial invalida."
+            precio_hoja_completa = (
+                datos.get(
+                    "precio_hoja_completa_color",
+                    datos["precio_referencia_color"]
                 )
-
-            proporcion = (
-                cobertura_cmy
-                / cobertura_referencia
             )
+
+            superficie_impresa = (
+                cobertura.get(
+                    "superficie_impresa",
+                    100
+                )
+            )
+
+            proporcion = max(
+                0.0,
+                min(
+                    100.0,
+                    superficie_impresa
+                )
+            ) / 100.0
 
             precio_comercial = (
                 precio_minimo
                 + (
-                    precio_referencia
+                    precio_hoja_completa
                     - precio_minimo
                 ) * proporcion
             )
