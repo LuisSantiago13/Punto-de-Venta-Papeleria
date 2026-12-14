@@ -1,3 +1,5 @@
+from venta_puente import destino_venta, enviar_impresion, importe_venta
+
 from Cotizacion.calculadora_precios import (
     CalculadoraPrecios
 )
@@ -91,17 +93,7 @@ class VentanaImpresion(QDialog):
 
         try:
 
-            calculadora = CalculadoraPrecios()
-
-            resultado = (
-                calculadora.calcular_pedido(
-                    hojas=hojas,
-                    gestor_imagenes=self.gestor_imagenes,
-                    distribucion=self.distribucion,
-                    copias=copias,
-                    blanco_negro=blanco_negro
-                )
-            )
+            resultado = self.cotizar_hojas(hojas, copias, blanco_negro)
 
             ventana = VentanaCotizacion(
                 resultado,
@@ -604,6 +596,12 @@ class VentanaImpresion(QDialog):
     # IMPRIMIR DOCUMENTO
     # ==========================================
 
+    def cotizar_hojas(self, hojas, copias, blanco_negro):
+        return CalculadoraPrecios().calcular_pedido(
+            hojas=hojas, gestor_imagenes=self.gestor_imagenes,
+            distribucion=self.distribucion, copias=copias, blanco_negro=blanco_negro,
+        )
+
     def imprimir_documento(self):
 
         hojas = self.obtener_hojas()
@@ -626,12 +624,25 @@ class VentanaImpresion(QDialog):
 
         total = len(hojas) * copias
 
+        destino = destino_venta()
+        importe = ""
+        modo = self.combo_color.currentText()
+        if destino is not None:
+            try:
+                if not destino.is_dir():
+                    raise ValueError("Vuelve a abrir Tigre Print desde el punto de venta.")
+                centavos = importe_venta(self.cotizar_hojas(hojas, copias, modo == "Blanco y negro"))
+                importe = f"Importe para el carrito: ${centavos / 100:,.2f}\n"
+            except Exception as error:
+                QMessageBox.warning(self, "Impresión para venta", str(error))
+                return
+
         respuesta = QMessageBox.question(
             self,
             "Confirmar impresión",
             f"Impresora: {nombre}\n"
             f"Copias: {copias}\n"
-            f"Total de hojas: {total}\n\n"
+            f"Total de hojas: {total}\n{importe}\n"
             "¿Deseas enviar el documento?"
         )
 
@@ -671,6 +682,13 @@ class VentanaImpresion(QDialog):
                 hojas=hojas,
                 copias=copias
             )
+
+            if destino is not None and total_enviado > 0:
+                try:
+                    enviar_impresion(destino, centavos, total_enviado, modo)
+                except OSError:
+                    QMessageBox.warning(self, "Impresión enviada",
+                                        f"Captura manualmente ${centavos / 100:,.2f} en Venta rápida.")
 
             QMessageBox.information(
                 self,

@@ -1,3 +1,5 @@
+from venta_puente import destino_venta, enviar_impresion, importe_venta
+
 import fitz
 
 from PySide6.QtWidgets import (
@@ -859,18 +861,7 @@ class VentanaDocumentos(QDialog):
 
         try:
 
-            cotizador = CotizadorDocumentos()
-
-            self.resultado = cotizador.cotizar(
-                documentos=documentos,
-                modo=self.combo_modo.currentText(),
-                copias=self.spin_copias.value(),
-                paginas_seleccionadas=[
-                    (documento["id"], indice)
-                    for documento, indice
-                    in paginas_seleccionadas
-                ]
-            )
+            self.resultado = self.cotizar_paginas(paginas_seleccionadas)
 
             self.mostrar_resultado()
 
@@ -1189,6 +1180,14 @@ class VentanaDocumentos(QDialog):
 
         return seleccion
 
+    def cotizar_paginas(self, paginas):
+        return CotizadorDocumentos().cotizar(
+            documentos=self.gestor.obtener_documentos(),
+            modo=self.combo_modo.currentText(),
+            copias=self.spin_copias.value(),
+            paginas_seleccionadas=[(documento["id"], indice) for documento, indice in paginas],
+        )
+
     def imprimir_documentos(self):
 
         try:
@@ -1215,11 +1214,23 @@ class VentanaDocumentos(QDialog):
 
         copias = self.spin_copias.value()
 
+        destino = destino_venta()
+        importe = ""
+        if destino is not None:
+            try:
+                if not destino.is_dir():
+                    raise ValueError("Vuelve a abrir Tigre Print desde el punto de venta.")
+                centavos = importe_venta(self.cotizar_paginas(paginas))
+                importe = f"Importe para el carrito: ${centavos / 100:,.2f}\n"
+            except Exception as error:
+                QMessageBox.warning(self, "Impresión para venta", str(error))
+                return
+
         respuesta = QMessageBox.question(
             self,
             "Confirmar impresión",
             f"Se imprimirán {len(paginas) * copias} "
-            "hojas.\n\n¿Deseas continuar?"
+            f"hojas.\n{importe}\n¿Deseas continuar?"
         )
 
         if (
@@ -1273,8 +1284,9 @@ class VentanaDocumentos(QDialog):
 
             for documento, indice in paginas:
 
-                if not primera_pagina:
-                    impresora.newPage()
+                if not primera_pagina and not impresora.newPage():
+                    QMessageBox.critical(self, "Error de impresión", "No se pudo enviar la página siguiente.")
+                    return
 
                 primera_pagina = False
 
@@ -1321,8 +1333,21 @@ class VentanaDocumentos(QDialog):
                         imagen
                     )
 
+        except Exception as error:
+            QMessageBox.critical(self, "Error de impresión", str(error))
+            return
         finally:
-            painter.end()
+            terminado = painter.end()
+
+        if not terminado:
+            QMessageBox.critical(self, "Error de impresión", "No se pudo finalizar el envío.")
+            return
+        if destino is not None:
+            try:
+                enviar_impresion(destino, centavos, len(paginas) * copias, self.combo_modo.currentText())
+            except OSError:
+                QMessageBox.warning(self, "Impresión enviada",
+                                    f"Captura manualmente ${centavos / 100:,.2f} en Venta rápida.")
 
         QMessageBox.information(
             self,
